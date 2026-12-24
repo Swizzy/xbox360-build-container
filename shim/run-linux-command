@@ -1,0 +1,8 @@
+#!/bin/sh
+# Started by the stand-ins in Wine (linux-command.c) with the folder that holds the arguments.
+# Runs the command and leaves its exit code there. The rename makes the exit code appear in one step.
+folder=$1
+echo "$$" >"$folder/process"
+/opt/xbox360-build/Xbox360Build linux-command "$folder/arguments" </dev/null >>"$folder/output" 2>>"$folder/errors"
+echo "$?" >"$folder/exit.new"
+mv "$folder/exit.new" "$folder/exit"

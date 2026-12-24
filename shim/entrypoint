@@ -1,0 +1,18 @@
+#!/bin/sh
+# Starts every command of the container. Wine only accepts a Windows folder that belongs to the current user, so
+# each container gets its own, with links to the big parts that the image already has.
+set -eu
+image_prefix=$WINEPREFIX
+HOME=$(mktemp -d)
+WINEPREFIX=$HOME/wine
+export HOME WINEPREFIX
+mkdir "$WINEPREFIX"
+cp "$image_prefix"/*.reg "$image_prefix/.update-timestamp" "$WINEPREFIX"
+cp -R -P "$image_prefix/dosdevices" "$WINEPREFIX"
+ln -s "$image_prefix/drive_c" "$WINEPREFIX/drive_c"
+
+# The first start of Wine in a new folder writes down where its server keeps its files. Two projects that both start
+# Wine first would get in each other's way there, and one of them would fail.
+wineserver
+
+exec /opt/xbox360-build/Xbox360Build "$@"

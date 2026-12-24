@@ -1,0 +1,8 @@
+**/bin
+**/obj
+.git
+.superpowers
+docs
+XDKSetup*.exe
+xdk
+logs

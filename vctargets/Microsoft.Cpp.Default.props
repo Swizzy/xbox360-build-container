@@ -1,0 +1,17 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Replaces the VS2010 file of the same name. The platform's own defaults come from the user's XDK. -->
+  <PropertyGroup>
+    <ProjectName Condition="'$(ProjectName)' == ''">$(MSBuildProjectName)</ProjectName>
+    <ProjectDir>$(MSBuildProjectDirectory)/</ProjectDir>
+    <ConfigurationType Condition="'$(ConfigurationType)' == ''">Application</ConfigurationType>
+  </PropertyGroup>
+
+  <!-- Windows paths, because they end up in command lines. In VS2010 they come from the registry and XEDK. -->
+  <PropertyGroup>
+    <XEDK>C:\Program Files (x86)\Microsoft Xbox 360 SDK</XEDK>
+    <XDKInstallDir>$(XEDK)\</XDKInstallDir>
+    <Xbox360InstallDir>$(XDKInstallDir)</Xbox360InstallDir>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)/Platforms/$(Platform)/Microsoft.Cpp.$(Platform).default.props" />
+</Project>

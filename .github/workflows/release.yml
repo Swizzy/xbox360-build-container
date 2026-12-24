@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The leak check reads all commits.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run the tests, build the image and look for XDK files
+        run: ci/check.sh
+
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+
+      - name: Publish the image
+        run: ci/release.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "xbox360-build-$GITHUB_REF_NAME.zip"
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "xbox360-build-$GITHUB_REF_NAME.zip" --verify-tag --generate-notes

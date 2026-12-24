@@ -1,0 +1,7 @@
+bin/
+obj/
+.superpowers/
+# Never commit anything from an XDK
+XDKSetup*.exe
+/xdk/
+/logs/

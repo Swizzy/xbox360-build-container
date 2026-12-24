@@ -1,0 +1,170 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Replaces the VS2010 file of the same name and the XDK's own targets, which need Visual Studio. -->
+  <UsingTask TaskName="Xbox360Build.Tasks.XboxCompile" AssemblyFile="$(MSBuildThisFileDirectory)../Xbox360Build.dll" />
+  <UsingTask TaskName="Xbox360Build.Tasks.XboxLib" AssemblyFile="$(MSBuildThisFileDirectory)../Xbox360Build.dll" />
+  <UsingTask TaskName="Xbox360Build.Tasks.XboxLink" AssemblyFile="$(MSBuildThisFileDirectory)../Xbox360Build.dll" />
+  <UsingTask TaskName="Xbox360Build.Tasks.XboxImageXex" AssemblyFile="$(MSBuildThisFileDirectory)../Xbox360Build.dll" />
+  <UsingTask TaskName="Xbox360Build.Tasks.XboxCommand" AssemblyFile="$(MSBuildThisFileDirectory)../Xbox360Build.dll" />
+
+  <PropertyGroup>
+    <TLogLocation Condition="'$(TLogLocation)' == ''">$(IntDir)</TLogLocation>
+    <XboxRuleFolder>$(VCTargetsPath)/Platforms/$(Platform)/1033/</XboxRuleFolder>
+  </PropertyGroup>
+
+  <!-- The names that the XDK's targets take from the output files. Projects use them in settings and commands. -->
+  <PropertyGroup>
+    <ImagePath>$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(ImageXexOutput.Replace('\', '/'))))</ImagePath>
+    <ImageDir>$([System.IO.Path]::GetDirectoryName($(ImagePath)))</ImageDir>
+    <ImageFileName>$([System.IO.Path]::GetFileName($(ImageXexOutput.Replace('\', '/'))))</ImageFileName>
+    <ImageName>$([System.IO.Path]::GetFileNameWithoutExtension($(ImageXexOutput.Replace('\', '/'))))</ImageName>
+    <ImageExt>$([System.IO.Path]::GetExtension($(ImageXexOutput.Replace('\', '/'))))</ImageExt>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(OutputFile)' != ''">
+    <TargetPath>$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(OutputFile.Replace('\', '/'))))</TargetPath>
+    <TargetDir>$([System.IO.Path]::GetDirectoryName($(TargetPath)))/</TargetDir>
+    <TargetFileName>$([System.IO.Path]::GetFileName($(OutputFile.Replace('\', '/'))))</TargetFileName>
+    <TargetName>$([System.IO.Path]::GetFileNameWithoutExtension($(OutputFile.Replace('\', '/'))))</TargetName>
+    <TargetExt>$([System.IO.Path]::GetExtension($(OutputFile.Replace('\', '/'))))</TargetExt>
+  </PropertyGroup>
+
+  <!-- The order of VS2010. A utility project has only commands, and no pre-link event. -->
+  <PropertyGroup>
+    <Xbox360BuildSteps>CheckSupported;BuildSolutionDependencies;BuildReferences;CreateFolders;PreBuildEvent;CustomBuild</Xbox360BuildSteps>
+    <Xbox360BuildSteps Condition="'$(ConfigurationType)' != 'Utility'">$(Xbox360BuildSteps);ClCompile;PreLinkEvent;Lib;Link;ImageXex</Xbox360BuildSteps>
+    <Xbox360BuildSteps>$(Xbox360BuildSteps);CustomBuildStep;PostBuildEvent</Xbox360BuildSteps>
+  </PropertyGroup>
+
+  <Target Name="Build" DependsOnTargets="$(Xbox360BuildSteps)" />
+
+  <!-- Everything a project asks for that these targets cannot do yet stops the build instead of being skipped. -->
+  <Target Name="CheckSupported">
+    <ItemGroup>
+      <UnsupportedItem Include="@(ResourceCompile)" Condition="'%(ResourceCompile.ExcludedFromBuild)' != 'true'" />
+      <UnsupportedItem Include="@(Midl)" Condition="'%(Midl.ExcludedFromBuild)' != 'true'" />
+      <UnsupportedItem Include="@(Object)" Condition="'%(Object.ExcludedFromBuild)' != 'true'" />
+      <UnsupportedItem Include="@(Library)" Condition="'%(Library.ExcludedFromBuild)' != 'true'" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(VCTargetsPath)/Platforms/$(Platform)/PlatformToolsets/$(PlatformToolset)')"
+           Text="The XDK has no platform toolset '$(PlatformToolset)'." />
+    <Error Condition="'$(Xbox360TechPreviewPath)' != ';'"
+           Text="Xbox360TechPreviewPath is set to '$(Xbox360TechPreviewPath)', but another compiler than the XDK's normal one is not supported." />
+    <Error Condition="'$(ConfigurationType)' != 'StaticLibrary' and '$(ConfigurationType)' != 'Application' and '$(ConfigurationType)' != 'DynamicLibrary' and '$(ConfigurationType)' != 'Utility'"
+           Text="Projects of the type $(ConfigurationType) are not supported yet." />
+
+    <Error Condition="'$(CustomBuildBeforeTargets.Trim())$(CustomBuildAfterTargets.Trim())' != ''"
+           Text="CustomBuildBeforeTargets and CustomBuildAfterTargets are not supported yet." />
+    <Error Condition="'@(UnsupportedItem)' != ''" Text="These items are not supported yet: @(UnsupportedItem)." />
+  </Target>
+
+  <!--
+    A solution can say that a project needs another one without a reference to it. MSBuild only waits for such a
+    project when the solution itself starts the build, not when another project's reference does.
+  -->
+  <Target Name="BuildSolutionDependencies" Condition="'$(CurrentSolutionConfigurationContents)' != ''">
+    <AssignProjectConfiguration ProjectReferences=""
+                                SolutionConfigurationContents="$(CurrentSolutionConfigurationContents)"
+                                CurrentProject="$(MSBuildProjectFullPath)"
+                                AddSyntheticProjectReferencesForSolutionDependencies="true"
+                                OnlyReferenceAndBuildProjectsEnabledInSolutionConfiguration="true">
+      <Output TaskParameter="AssignedProjects" ItemName="SolutionDependency" />
+    </AssignProjectConfiguration>
+    <ItemGroup>
+      <SolutionDependency Remove="@(SolutionDependency)" Condition="'%(SolutionDependency.BuildReference)' == 'false'" />
+    </ItemGroup>
+    <MSBuild Condition="'@(SolutionDependency)' != ''" Projects="@(SolutionDependency)" Targets="Build" BuildInParallel="true"
+             Properties="%(SolutionDependency.SetConfiguration);%(SolutionDependency.SetPlatform)" />
+  </Target>
+
+  <!-- In a solution build, the solution decides which configuration of a referenced project is used. -->
+  <Target Name="FindReferences" Condition="'@(ProjectReference)' != ''">
+    <AssignProjectConfiguration Condition="'$(CurrentSolutionConfigurationContents)' != ''"
+                                ProjectReferences="@(ProjectReference)"
+                                SolutionConfigurationContents="$(CurrentSolutionConfigurationContents)">
+      <Output TaskParameter="AssignedProjects" ItemName="ConfiguredReference" />
+      <Output TaskParameter="UnassignedProjects" ItemName="ReferenceOutsideSolution" />
+    </AssignProjectConfiguration>
+    <Warning Condition="'@(ReferenceOutsideSolution)' != ''"
+             Text="Not in the solution, so built as $(Configuration)|$(Platform): @(ReferenceOutsideSolution)" />
+    <ItemGroup>
+      <ReferenceOutsideSolution Condition="'$(CurrentSolutionConfigurationContents)' == ''" Include="@(ProjectReference)" />
+      <ConfiguredReference Include="@(ReferenceOutsideSolution)"
+                           SetConfiguration="Configuration=$(Configuration)" SetPlatform="Platform=$(Platform)" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    These calls run once for each configuration, and that decides the order of the libraries in the link, as in
+    VS2010: the libraries of the configuration that comes first in the project, then those of the next one.
+  -->
+  <Target Name="BuildReferences" DependsOnTargets="FindReferences" Condition="'@(ProjectReference)' != ''">
+    <MSBuild Projects="@(ConfiguredReference)" Targets="Build" BuildInParallel="true"
+             Properties="%(ConfiguredReference.SetConfiguration);%(ConfiguredReference.SetPlatform)" />
+    <ItemGroup Condition="'$(ConfigurationType)' != 'StaticLibrary'">
+      <LinkedReference Include="@(ConfiguredReference)" Condition="'%(ConfiguredReference.LinkLibraryDependencies)' != 'false'" />
+      <LibraryReference Include="@(LinkedReference)" Condition="'%(LinkedReference.UseLibraryDependencyInputs)' != 'true'" />
+      <ObjectReference Include="@(LinkedReference)" Condition="'%(LinkedReference.UseLibraryDependencyInputs)' == 'true'" />
+    </ItemGroup>
+    <MSBuild Condition="'@(LibraryReference)' != ''" Projects="@(LibraryReference)" Targets="GetLibraryFile"
+             Properties="%(LibraryReference.SetConfiguration);%(LibraryReference.SetPlatform)">
+      <Output TaskParameter="TargetOutputs" ItemName="ReferencedFile" />
+    </MSBuild>
+    <MSBuild Condition="'@(ObjectReference)' != ''" Projects="@(ObjectReference)" Targets="GetObjectFiles"
+             Properties="%(ObjectReference.SetConfiguration);%(ObjectReference.SetPlatform)">
+      <Output TaskParameter="TargetOutputs" ItemName="ReferencedFile" />
+    </MSBuild>
+  </Target>
+
+  <Target Name="GetLibraryFile" DependsOnTargets="Build" Returns="@(LibraryFile)" />
+  <Target Name="GetObjectFiles" DependsOnTargets="Build" Returns="@(FullPathObjectFile)" />
+
+  <!-- Commands write to these folders without creating them. -->
+  <Target Name="CreateFolders">
+    <MakeDir Directories="$(OutDir.Replace('\', '/'));$(IntDir.Replace('\', '/'))" />
+  </Target>
+
+  <Target Name="PreBuildEvent" Condition="'$(PreBuildEventUseInBuild)' != 'false'">
+    <XboxCommand ProjectFile="$(MSBuildProjectFullPath)" Kind="PreBuildEvent" />
+  </Target>
+
+  <!-- The commands of single files. -->
+  <Target Name="CustomBuild" Condition="'@(CustomBuild)' != ''">
+    <XboxCommand ProjectFile="$(MSBuildProjectFullPath)" Kind="CustomBuild" Rebuild="$(XboxRebuild)" />
+  </Target>
+
+  <Target Name="PreLinkEvent" Condition="'$(PreLinkEventUseInBuild)' != 'false'">
+    <XboxCommand ProjectFile="$(MSBuildProjectFullPath)" Kind="PreLinkEvent" />
+  </Target>
+
+  <Target Name="CustomBuildStep">
+    <XboxCommand ProjectFile="$(MSBuildProjectFullPath)" Kind="CustomBuildStep" Rebuild="$(XboxRebuild)" />
+  </Target>
+
+  <Target Name="PostBuildEvent" Condition="'$(PostBuildEventUseInBuild)' != 'false'">
+    <XboxCommand ProjectFile="$(MSBuildProjectFullPath)" Kind="PostBuildEvent" />
+  </Target>
+
+  <Target Name="ClCompile">
+    <XboxCompile ProjectFile="$(MSBuildProjectFullPath)" RuleFile="$(XboxRuleFolder)cl.xml">
+      <Output TaskParameter="ObjectFiles" ItemName="ObjectFile" />
+      <Output TaskParameter="FullPathObjectFiles" ItemName="FullPathObjectFile" />
+    </XboxCompile>
+  </Target>
+
+  <!-- Without object files VS2010 makes no library. -->
+  <Target Name="Lib" Condition="'$(ConfigurationType)' == 'StaticLibrary' and '@(ObjectFile)' != ''">
+    <XboxLib ProjectFile="$(MSBuildProjectFullPath)" RuleFile="$(XboxRuleFolder)lib.xml" ObjectFiles="@(ObjectFile)">
+      <Output TaskParameter="LibraryFile" ItemName="LibraryFile" />
+    </XboxLib>
+  </Target>
+
+  <Target Name="Link" Condition="'$(ConfigurationType)' != 'StaticLibrary' and '$(ConfigurationType)' != 'Utility'">
+    <XboxLink ProjectFile="$(MSBuildProjectFullPath)" RuleFile="$(XboxRuleFolder)link.xml"
+              ObjectFiles="@(ObjectFile)" ReferencedFiles="@(ReferencedFile)">
+      <Output TaskParameter="LibraryFile" ItemName="LibraryFile" />
+    </XboxLink>
+  </Target>
+
+  <Target Name="ImageXex" Condition="'$(ConfigurationType)' != 'StaticLibrary'">
+    <XboxImageXex ProjectFile="$(MSBuildProjectFullPath)" RuleFile="$(XboxRuleFolder)imagexex.xml" />
+  </Target>
+</Project>
